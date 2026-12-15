@@ -582,11 +582,20 @@ function createMetrics(result, topK, compact = false) {
 function makeCopyButton(text) {
     const button = makeElement('button', 'copy-btn', t('copyButton'));
     button.type = 'button';
+    button.setAttribute('aria-live', 'polite');
+    let timer;
+    let revision = 0;
     button.addEventListener('click', async () => {
-        await copyToClipboard(text);
-        button.textContent = t('copiedButton');
-        button.classList.add('copied');
-        setTimeout(() => {
+        const current = ++revision;
+        const active = () => current === revision && button.isConnected;
+        clearTimeout(timer);
+        button.classList.remove('copied');
+        button.textContent = t('copyButton');
+        const copied = await copyToClipboard(text, active);
+        if (!active()) return;
+        button.textContent = t(copied ? 'copiedButton' : 'copyFailedButton');
+        button.classList.toggle('copied', copied);
+        timer = setTimeout(() => {
             button.textContent = t('copyButton');
             button.classList.remove('copied');
         }, 2000);
@@ -857,16 +866,25 @@ export function renderPerturbationResults(result) {
     elements.perturbationResults.hidden = false;
 }
 
-async function copyToClipboard(text) {
+export async function copyToClipboard(text, active) {
     try {
         await navigator.clipboard.writeText(text);
+        return true;
     } catch {
+        if (!active()) return false;
+        const focused = document.activeElement;
         const textarea = makeElement('textarea', 'clipboard-fallback');
-        textarea.value = text;
-        document.body.appendChild(textarea);
-        textarea.select();
-        document.execCommand('copy');
-        textarea.remove();
+        try {
+            textarea.value = text;
+            document.body.appendChild(textarea);
+            textarea.select();
+            return document.execCommand('copy') === true;
+        } catch {
+            return false;
+        } finally {
+            textarea.remove();
+            focused?.focus({ preventScroll: true });
+        }
     }
 }
 

@@ -57,3 +57,28 @@ test('UI does not assign innerHTML or use document.write/eval', async () => {
     assert.match(ui, /reference\.text \|\| ''/);
     assert.match(ui, /makeElement\('p', 'evaluation-candidate-text'/);
 });
+
+test('copy failure, fallback cleanup and stale requests', async context => {
+    const { copyToClipboard } = await import('../js/ui.js');
+    let removed = 0, restored = 0, attempts = 0;
+    const previous = Object.getOwnPropertyDescriptor(globalThis, 'document');
+    context.after(() => {
+        if (previous) Object.defineProperty(globalThis, 'document', previous);
+        else delete globalThis.document;
+    });
+    globalThis.document = {
+        body: { appendChild() {} },
+        activeElement: { focus() { restored++; } },
+        createElement: () => ({ select() {}, remove() { removed++; } }),
+        execCommand() { attempts++; return false; }
+    };
+    assert.equal(await copyToClipboard('sample', () => false), false);
+    assert.equal(attempts, 0);
+    assert.equal(await copyToClipboard('sample', () => true), false);
+    document.execCommand = () => { throw new Error('blocked'); };
+    assert.equal(await copyToClipboard('sample', () => true), false);
+    document.execCommand = () => true;
+    assert.equal(await copyToClipboard('sample', () => true), true);
+    assert.equal(removed, 3);
+    assert.equal(restored, 3);
+});
